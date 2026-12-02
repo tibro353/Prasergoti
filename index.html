@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>প্রাসের গতি</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#5d6772;--ac:#2563eb;--ok:#16a34a;--bd:#dde1e6;--rd:#e11d48;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101418;--card:#1a2027;--tx:#e8ecf0;--mu:#9aa6b2;--ac:#6ea0ff;--ok:#4ade80;--bd:#2c353f;--rd:#fb7185;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101418;--card:#1a2027;--tx:#e8ecf0;--mu:#9aa6b2;--ac:#6ea0ff;--ok:#4ade80;--bd:#2c353f;--rd:#fb7185;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,"Noto Sans Bengali","Segoe UI",sans-serif;padding:12px;max-width:760px;margin:auto}
+h1{font-size:1.2rem;margin:4px 0 10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+canvas{width:100%;height:300px;display:block;touch-action:none;border-radius:8px}
+.row{display:grid;grid-template-columns:1fr 84px auto;gap:8px;align-items:center;margin:8px 0}
+.row label{font-size:.9rem}
+input[type=range]{width:100%}
+input[type=number],select{width:100%;padding:6px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+.unk{font-size:.8rem;color:var(--mu);white-space:nowrap}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+.btn.alt{background:var(--bd);color:var(--tx)}
+.mu{color:var(--mu);font-size:.85rem}
+.step{border-left:4px solid var(--ac);padding:4px 10px;margin:8px 0}
+.step b{display:block}
+.f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92rem;overflow-x:auto;white-space:nowrap}
+.res{color:var(--ok);font-weight:600}
+.warn{color:var(--rd)}
+</style></head><body>
+<h1>🎯 প্রাসের গতি</h1>
+<div class="card">
+<canvas id="cv"></canvas>
+<p class="mu" style="margin:6px 0">💡 লাল তীরের মাথা আঙুল দিয়ে টেনে বেগ ও কোণ বদলাও।</p>
+<div class="row" style="grid-template-columns:auto 1fr 130px"><button class="btn" id="play">▶ চালাও</button><input type="range" id="tt" min="0" max="1000" value="0"><label class="mu" style="display:flex;gap:4px;align-items:center">t <input type="number" id="tn" step="any" min="0"> s</label></div>
+</div>
+<div class="card" id="ctl"></div>
+<div class="card" id="solve" style="display:none">
+<b>🔎 অজানা বের করো</b>
+<div class="row" style="grid-template-columns:1fr 1fr"><span class="mu">যেটা জানা (লক্ষ্য মান):</span><select id="tg"><option value="R">পাল্লা R</option><option value="H">সর্বোচ্চ উচ্চতা H</option><option value="T">উড্ডয়ন সময় T</option></select></div>
+<div class="row" style="grid-template-columns:1fr 1fr"><span class="mu">মান:</span><input type="number" id="tv" value="40" step="any"></div>
+</div>
+<div class="card"><b>📐 ধাপে ধাপে সূত্র</b><div id="steps"></div></div>
+<script>
+const $=id=>document.getElementById(id),D=Math.PI/180;
+const defs=[{k:'v0',n:'প্রারম্ভিক বেগ u',u:'m/s',min:0,max:100,s:.5,u2:1},{k:'th',n:'নিক্ষেপ কোণ θ',u:'°',min:0,max:180,s:.5,u2:1},{k:'h0',n:'প্রারম্ভিক উচ্চতা h',u:'m',min:0,max:100,s:.5,u2:1},{k:'g',n:'অভিকর্ষজ ত্বরণ g',u:'m/s²',min:1,max:25,s:.1}];
+const rng={v0:[.01,100],th:[0,180],h0:[0,100]};
+const st={v0:20,th:45,h0:0,g:9.8,f:0,unk:null,tgt:'R',tv:40,ri:0};
+let roots=[],err='',playing=false,last=0;
+const fm=x=>(Math.round(x*100)/100).toString();
+function calc(p){const vx=p.v0*Math.cos(p.th*D),vy=p.v0*Math.sin(p.th*D),T=(vy+Math.sqrt(vy*vy+2*p.g*p.h0))/p.g;return{vx,vy,T,R:vx*T,H:p.h0+vy*vy/(2*p.g)}}
+// controls
+const ctl=$('ctl');
+defs.forEach(d=>{const r=document.createElement('div');r.className='row';
+r.innerHTML=`<div><label>${d.n} (${d.u})</label><input type="range" id="s_${d.k}" min="${d.min}" max="${d.max}" step="${d.s}"></div><input type="number" id="n_${d.k}" step="any">`+(d.u2?`<label class="unk"><input type="checkbox" id="u_${d.k}"> অজানা</label>`:'<span></span>');
+ctl.appendChild(r);
+const set=v=>{if(isFinite(v)){st[d.k]=v;upd()}};
+r.querySelector('[type=range]').oninput=e=>set(+e.target.value);
+r.querySelector('[type=number]').oninput=e=>{if(e.target.value!=='')set(+e.target.value)};
+if(d.u2)r.querySelector('[type=checkbox]').onchange=e=>{defs.forEach(x=>{if(x.u2&&x.k!==d.k)$('u_'+x.k).checked=false});st.unk=e.target.checked?d.k:null;st.ri=0;upd()}});
+$('tg').onchange=e=>{st.tgt=e.target.value;st.ri=0;upd()};
+$('tv').oninput=e=>{if(e.target.value!==''){st.tv=+e.target.value;st.ri=0;upd()}};
+$('tt').oninput=e=>{st.f=e.target.value/1000;tlab();playing=false;$('play').textContent='▶ চালাও';draw();steps()};
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'⏸ থামাও':'▶ চালাও';if(playing){if(st.f>=1)st.f=0;last=performance.now();requestAnimationFrame(tick)}};
+function tick(n){if(!playing)return;const T=calc(st).T,dur=Math.min(Math.max(T,2),8);st.f+=(n-last)/1000/dur;last=n;if(st.f>=1){st.f=1;playing=false;$('play').textContent='▶ চালাও'}$('tt').value=st.f*1000;tlab();draw();steps();if(playing)requestAnimationFrame(tick)}
+// solver
+function solve(){const k=st.unk,[lo,hi]=rng[k],f=x=>calc({...st,[k]:x})[st.tgt]-st.tv;roots=[];err='';const N=2000;let px=lo,pv=f(lo);
+for(let i=1;i<=N;i++){const x=lo+(hi-lo)*i/N,y=f(x);if(pv*y<0){let a=px,b=x;for(let j=0;j<50;j++){const m=(a+b)/2;(f(a)*f(m)<=0)?b=m:a=m}roots.push((a+b)/2)}px=x;pv=y}
+if(!roots.length){err='এই মানের জন্য কোনো সমাধান নেই। লক্ষ্য মান বদলে দেখো।';return}
+if(st.ri>=roots.length)st.ri=0;st[k]=roots[st.ri]}
+function upd(){$('solve').style.display=st.unk?'block':'none';if(st.unk)solve();
+defs.forEach(d=>{const un=st.unk===d.k;$('s_'+d.k).value=st[d.k];$('s_'+d.k).disabled=un;const n=$('n_'+d.k);n.disabled=un;if(document.activeElement!==n)n.value=un?fm(st[d.k]):st[d.k]});
+const T=calc(st).T;tlab();draw();steps()}
+// canvas
+const cv=$('cv'),cx=cv.getContext('2d');let W=0,Hc=0,sc=1,M={l:44,b:30,t:16,r:16};
+function sz(){const r=cv.getBoundingClientRect(),dp=devicePixelRatio||1;W=r.width;Hc=r.height;cv.width=W*dp;cv.height=Hc*dp;cx.setTransform(dp,0,0,dp,0,0);draw()}
+addEventListener('resize',sz);
+let X0=0;const px=x=>M.l+(x-X0)*sc,py=y=>Hc-M.b-y*sc,css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const aLen=v=>20+v/100*Math.min(W,Hc)*.45;
+function draw(){if(!W)return;const c=calc(st),mx=Math.max(c.R*1.15,10),my=Math.max(c.H*1.25,st.h0*1.25,5);
+sc=Math.min((W-M.l-M.r)/mx,(Hc-M.b-M.t)/my);cx.clearRect(0,0,W,Hc);
+const tx=css('--tx'),mu=css('--mu'),bd=css('--bd'),ac=css('--ac'),rd=css('--rd');
+cx.font='11px system-ui';cx.fillStyle=mu;cx.strokeStyle=bd;cx.lineWidth=1;
+const stp=[1,2,5,10,20,50,100,200,500,1000].find(s=>mx/s<=8)||1000;
+for(let x=0;x<=mx;x+=stp){cx.beginPath();cx.moveTo(px(x),M.t);cx.lineTo(px(x),py(0));cx.stroke();cx.fillText(x,px(x)-6,Hc-12)}
+for(let y=0;y<=my;y+=stp){cx.beginPath();cx.moveTo(M.l,py(y));cx.lineTo(W-M.r,py(y));cx.stroke();cx.fillText(y,8,py(y)+4)}
+cx.strokeStyle=tx;cx.lineWidth=2;cx.beginPath();cx.moveTo(M.l,py(0));cx.lineTo(W-M.r,py(0));cx.stroke();
+cx.strokeStyle=ac;cx.lineWidth=2.5;cx.setLineDash([6,5]);cx.beginPath();
+for(let i=0;i<=120;i++){const t=c.T*i/120,x=c.vx*t,y=st.h0+c.vy*t-.5*st.g*t*t;i?cx.lineTo(px(x),py(Math.max(y,0))):cx.moveTo(px(x),py(y))}cx.stroke();cx.setLineDash([]);
+// apex
+const ta=c.vy>0?c.vy/st.g:0;cx.fillStyle=mu;cx.beginPath();cx.arc(px(c.vx*ta),py(c.H),4,0,7);cx.fill();cx.fillText('H',px(c.vx*ta)+6,py(c.H)-6);
+cx.fillText('R',px(c.R)-4,py(0)-8);cx.beginPath();cx.arc(px(c.R),py(0),4,0,7);cx.fill();
+// arrow
+const L=aLen(st.v0),ox=px(0),oy=py(st.h0),tipx=ox+L*Math.cos(st.th*D),tipy=oy-L*Math.sin(st.th*D);
+cx.strokeStyle=rd;cx.fillStyle=rd;cx.lineWidth=3;cx.beginPath();cx.moveTo(ox,oy);cx.lineTo(tipx,tipy);cx.stroke();cx.beginPath();cx.arc(tipx,tipy,9,0,7);cx.fill();
+// ball
+const t=st.f*c.T,bx=c.vx*t,by=Math.max(st.h0+c.vy*t-.5*st.g*t*t,0);cx.fillStyle=tx;cx.beginPath();cx.arc(px(bx),py(by),7,0,7);cx.fill()}
+let drag=false;
+function ptr(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+cv.onpointerdown=e=>{if(st.unk==='v0'||st.unk==='th')return;const[x,y]=ptr(e),L=aLen(st.v0),tx=px(0)+L*Math.cos(st.th*D),ty=py(st.h0)-L*Math.sin(st.th*D);if(Math.hypot(x-tx,y-ty)<34){drag=true;cv.setPointerCapture(e.pointerId)}};
+cv.onpointermove=e=>{if(!drag)return;const[x,y]=ptr(e),dx=x-px(0),dy=py(st.h0)-y,d=Math.hypot(dx,dy);st.th=Math.min(180,Math.max(0,Math.atan2(Math.max(dy,0),dx)/D));st.v0=Math.min(100,Math.max(0,(d-20)/(Math.min(W,Hc)*.45)*100));st.v0=Math.round(st.v0*2)/2;st.th=Math.round(st.th*2)/2;upd()};
+cv.onpointerup=cv.onpointercancel=()=>{drag=false};
+// steps
+function steps(){const c=calc(st),T=c.T,t=st.f*T,s=st,r=s.th*D;let h='';
+if(st.unk){const nm={v0:'v₀',th:'θ',h0:'h₀'}[st.unk],tn={R:'R',H:'H',T:'T'}[st.tgt],u={v0:'m/s',th:'°',h0:'m'}[st.unk];
+if(err)h+=`<div class="step"><b class="warn">⚠ ${err}</b></div>`;
+else{h+=`<div class="step"><b>ধাপ ০: অজানা ${nm} বের করা</b><div>জানা: ${tn} = ${fm(st.tv)}। নিচের সূত্রগুলোতে ${nm}-এর মান বদলে বদলে ${tn} মেলানো হয়েছে (সংখ্যাগত পদ্ধতি)।</div><div class="res">${nm} = ${fm(st[st.unk])} ${u}</div>`;
+if(roots.length>1)h+=`<div class="mu">আরও সমাধান আছে: ${roots.map((x,i)=>`<button class="btn alt" style="padding:3px 9px;margin:2px" onclick="st.ri=${i};upd()">${fm(x)}${u}${i===st.ri?' ✓':''}</button>`).join('')}</div>`;h+='</div>'}}
+h+=`<div class="step"><b>ধাপ ১: বেগের উপাংশ</b><div class="f">vₓ = v₀ cosθ = ${fm(s.v0)} × cos${fm(s.th)}° = <span class="res">${fm(c.vx)}</span> m/s</div><div class="f">v_y = v₀ sinθ = ${fm(s.v0)} × sin${fm(s.th)}° = <span class="res">${fm(c.vy)}</span> m/s</div></div>`;
+h+=`<div class="step"><b>ধাপ ২: সর্বোচ্চ উচ্চতা</b><div class="f">H = h₀ + v_y² / 2g = ${fm(s.h0)} + ${fm(c.vy)}² / (2×${fm(s.g)}) = <span class="res">${fm(c.H)}</span> m</div></div>`;
+h+=`<div class="step"><b>ধাপ ৩: উড্ডয়ন সময় (y = 0 হলে)</b><div class="f">T = [v_y + √(v_y² + 2g·h₀)] / g</div><div class="f">= [${fm(c.vy)} + √(${fm(c.vy)}² + 2×${fm(s.g)}×${fm(s.h0)})] / ${fm(s.g)} = <span class="res">${fm(T)}</span> s</div></div>`;
+h+=`<div class="step"><b>ধাপ ৪: পাল্লা</b><div class="f">R = vₓ × T = ${fm(c.vx)} × ${fm(T)} = <span class="res">${fm(c.R)}</span> m</div></div>`;
+h+=`<div class="step"><b>ধাপ ৫: t = ${fm(t)} s সময়ে অবস্থান (স্লাইডার টানো)</b><div class="f">x = vₓ·t = ${fm(c.vx)} × ${fm(t)} = <span class="res">${fm(c.vx*t)}</span> m</div><div class="f">y = h₀ + v_y·t − ½gt² = <span class="res">${fm(Math.max(s.h0+c.vy*t-.5*s.g*t*t,0))}</span> m</div><div class="f">বর্তমান উল্লম্ব বেগ = v_y − g·t = <span class="res">${fm(c.vy-s.g*t)}</span> m/s</div></div>`;
+$('steps').innerHTML=h}
+function steps(){const c=calc(st),T=c.T,t=st.f*T,s=st;let h='';
+const V=(a,b)=>a+'<sub>'+b+'</sub>',v0=V('v',0),vx=V('v','x'),vy=V('v','y'),h0=V('h',0);
+const box=(ti,why,f,n,res)=>`<div class="step"><b>${ti}</b><div class="mu">${why}</div><div class="f" style="white-space:normal">সূত্র: ${f}</div><div class="f" style="white-space:normal">মান বসিয়ে: ${n}</div><div class="res">${res}</div></div>`;
+h+=`<div class="step"><b>চিহ্নের অর্থ</b><div class="mu">${v0} = শুরুর বেগ, θ = কোণ, ${h0} = শুরুর উচ্চতা, g = অভিকর্ষজ ত্বরণ<br>${vx} = সামনের দিকের বেগ, ${vy} = ওপরের দিকের বেগ<br>H = সর্বোচ্চ উচ্চতা, T = মোট সময়, R = পাল্লা (কতদূর গিয়ে পড়ল)</div></div>`;
+if(st.unk){const nm={v0:v0,th:'θ',h0:h0}[st.unk],tn={R:'R',H:'H',T:'T'}[st.tgt],u={v0:'m/s',th:'°',h0:'m'}[st.unk];
+if(err)h+=`<div class="step"><b class="warn">⚠ ${err}</b></div>`;
+else{h+=`<div class="step"><b>ধাপ ০: অজানা ${nm} বের করা</b><div class="mu">জানা আছে ${tn} = ${fm(st.tv)}। নিচের সূত্রগুলোতে ${nm}-এর মান বদলে বদলে ${tn} মেলানো হয়েছে।</div><div class="res">${nm} = ${fm(st[st.unk])} ${u}</div>`;
+if(roots.length>1)h+=`<div class="mu">আরও সমাধান: ${roots.map((x,i)=>`<button class="btn alt" style="padding:3px 9px;margin:2px" onclick="st.ri=${i};upd()">${fm(x)}${u}${i===st.ri?' ✓':''}</button>`).join('')}</div>`;h+='</div>'}}
+const a=fm(s.th);
+h+=box('ধাপ ১: বেগকে দুই ভাগ করি','বল তির্যকভাবে ছোড়া হয়, তাই বেগের একটা অংশ সামনে যায়, আরেকটা অংশ ওপরে।',`${vx} = ${v0} × cos θ<br>${vy} = ${v0} × sin θ`,`${vx} = ${fm(s.v0)} × cos(${a}°)<br>${vy} = ${fm(s.v0)} × sin(${a}°)`,`${vx} = ${fm(c.vx)} m/s, ${vy} = ${fm(c.vy)} m/s`);
+h+=box('ধাপ ২: সর্বোচ্চ উচ্চতা','সবচেয়ে ওপরে পৌঁছালে ওপরের দিকের বেগ শূন্য হয়ে যায়। তার আগে পর্যন্ত কতটা উঠল, সেটা শুরুর উচ্চতার সাথে যোগ করি।',`H = ${h0} + ${vy}² ÷ (2 × g)`,`H = ${fm(s.h0)} + ${fm(c.vy)}² ÷ (2 × ${fm(s.g)})`,`H = ${fm(c.H)} m`);
+h+=box('ধাপ ৩: মোট সময় (মাটিতে পড়া পর্যন্ত)','যখন উচ্চতা y = 0 হয়, তখনই বল মাটি ছোঁয়। y = ${h0} + ${vy}·t − ½·g·t² সমীকরণে y = 0 বসিয়ে t বের করলে এই সূত্র পাওয়া যায়।'.replace('${h0}',h0).replace('${vy}',vy),`T = ( ${vy} + √( ${vy}² + 2 × g × ${h0} ) ) ÷ g`,`T = ( ${fm(c.vy)} + √( ${fm(c.vy)}² + 2 × ${fm(s.g)} × ${fm(s.h0)} ) ) ÷ ${fm(s.g)}`,`T = ${fm(T)} s`);
+h+=box('ধাপ ৪: পাল্লা','সামনের দিকে কোনো বল কাজ করে না, তাই ${vx} একই থাকে। সামনের বেগ × মোট সময় = কতদূর গেল।'.replace('${vx}',vx),`R = ${vx} × T`,`R = ${fm(c.vx)} × ${fm(T)}`,`R = ${fm(c.R)} m`);
+const y=Math.max(s.h0+c.vy*t-.5*s.g*t*t,0);
+h+=box('ধাপ ৫: t = '+fm(t)+' s সময়ে বল কোথায়? (সময়ের স্লাইডার টানো)','সামনে যাওয়া = বেগ × সময়। ওপরে যাওয়া = শুরুর উচ্চতা + বেগ × সময় − অভিকর্ষ টেনে নামানোর অংশ।',`x = ${vx} × t<br>y = ${h0} + ${vy} × t − ½ × g × t²<br>উল্লম্ব বেগ = ${vy} − g × t`,`x = ${fm(c.vx)} × ${fm(t)}<br>y = ${fm(s.h0)} + ${fm(c.vy)} × ${fm(t)} − ½ × ${fm(s.g)} × ${fm(t)}²<br>উল্লম্ব বেগ = ${fm(c.vy)} − ${fm(s.g)} × ${fm(t)}`,`x = ${fm(c.vx*t)} m, y = ${fm(y)} m, উল্লম্ব বেগ = ${fm(c.vy-s.g*t)} m/s`);
+$('steps').innerHTML=h}
+function tlab(){const n=$('tn');if(document.activeElement!==n)n.value=fm(st.f*calc(st).T)}
+$('tn').oninput=e=>{const T=calc(st).T,v=+e.target.value;if(e.target.value!==''&&isFinite(v)){st.f=Math.min(1,Math.max(0,v/T));$('tt').value=st.f*1000;playing=false;draw();steps()}};
+function draw(){if(!W)return;const c=calc(st),ta=c.vy>0?c.vy/st.g:0,xa=c.vx*ta;
+const x0=Math.min(0,c.R,xa),x1=Math.max(0,c.R,xa),my=Math.max(c.H*1.25,st.h0*1.25,5);
+let span=Math.max(x1-x0,10)*1.15;X0=x0-(span-(x1-x0))/2;
+const Lx=aLen(st.v0)*Math.max(0,-Math.cos(st.th*D));
+for(let i=0;i<4;i++){sc=Math.min((W-M.l-M.r)/span,(Hc-M.b-M.t)/my);const need=(Lx+14)/sc;if(-X0<need){const d=need+X0;X0-=d;span+=d}}
+sc=Math.min((W-M.l-M.r)/span,(Hc-M.b-M.t)/my);cx.clearRect(0,0,W,Hc);
+const tx=css('--tx'),mu=css('--mu'),bd=css('--bd'),ac=css('--ac'),rd=css('--rd'),r2=x=>Math.round(x*100)/100;
+cx.font='11px system-ui';cx.fillStyle=mu;cx.strokeStyle=bd;cx.lineWidth=1;
+const stp=[1,2,5,10,20,50,100,200,500,1000].find(s=>span/s<=8)||1000;
+for(let x=Math.ceil(X0/stp)*stp;x<=X0+span;x+=stp){cx.beginPath();cx.moveTo(px(x),M.t);cx.lineTo(px(x),py(0));cx.stroke();cx.fillText(r2(x),px(x)-6,Hc-12)}
+for(let y=0;y<=my;y+=stp){cx.beginPath();cx.moveTo(M.l,py(y));cx.lineTo(W-M.r,py(y));cx.stroke();cx.fillText(y,8,py(y)+4)}
+cx.strokeStyle=tx;cx.lineWidth=2;cx.beginPath();cx.moveTo(M.l,py(0));cx.lineTo(W-M.r,py(0));cx.stroke();
+cx.beginPath();cx.moveTo(px(0),py(0));cx.lineTo(px(0),M.t);cx.stroke();
+cx.strokeStyle=ac;cx.lineWidth=2.5;cx.setLineDash([6,5]);cx.beginPath();
+for(let i=0;i<=120;i++){const t=c.T*i/120,x=c.vx*t,y=st.h0+c.vy*t-.5*st.g*t*t;i?cx.lineTo(px(x),py(Math.max(y,0))):cx.moveTo(px(x),py(y))}cx.stroke();cx.setLineDash([]);
+cx.fillStyle=mu;cx.beginPath();cx.arc(px(xa),py(c.H),4,0,7);cx.fill();cx.fillText('H',px(xa)+6,py(c.H)-6);
+cx.beginPath();cx.arc(px(c.R),py(0),4,0,7);cx.fill();cx.fillText('R',px(c.R)-4,py(0)-8);
+const L=aLen(st.v0),ox=px(0),oy=py(st.h0),tipx=ox+L*Math.cos(st.th*D),tipy=oy-L*Math.sin(st.th*D);
+cx.strokeStyle=rd;cx.fillStyle=rd;cx.lineWidth=3;cx.beginPath();cx.moveTo(ox,oy);cx.lineTo(tipx,tipy);cx.stroke();cx.beginPath();cx.arc(tipx,tipy,9,0,7);cx.fill();
+const t=st.f*c.T,bx=c.vx*t,by=Math.max(st.h0+c.vy*t-.5*st.g*t*t,0);cx.fillStyle=tx;cx.beginPath();cx.arc(px(bx),py(by),7,0,7);cx.fill()}
+function arr(x1,y1,x2,y2,col,w){cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=w;cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke();const a=Math.atan2(y2-y1,x2-x1);if(Math.hypot(x2-x1,y2-y1)>6){cx.beginPath();cx.moveTo(x2,y2);cx.lineTo(x2-9*Math.cos(a-.4),y2-9*Math.sin(a-.4));cx.lineTo(x2-9*Math.cos(a+.4),y2-9*Math.sin(a+.4));cx.fill()}}
+const _d=draw;draw=function(){_d();if(!W)return;const c=calc(st),t=st.f*c.T,vyt=c.vy-st.g*t,bx=px(c.vx*t),by=py(Math.max(st.h0+c.vy*t-.5*st.g*t*t,0)),k=Math.min(W,Hc)*.0045,ok=css('--ok');arr(bx,by,bx+c.vx*k,by,ok,2);arr(bx,by,bx,by-vyt*k,ok,2);arr(bx,by,bx+c.vx*k,by-vyt*k,'#f59e0b',3)};
+function steps(){const c=calc(st),T=c.T,t=st.f*T,s=st,z=s.h0===0;let h='';
+const V=(a,b)=>a+'<sub>'+b+'</sub>',ux=V('u','x'),uy=V('u','y'),vx=V('v','x'),vy=V('v','y');
+const box=(ti,why,f,n,res)=>`<div class="step"><b>${ti}</b><div class="mu">${why}</div><div class="f" style="white-space:normal">সূত্র: ${f}</div><div class="f" style="white-space:normal">মান বসিয়ে: ${n}</div><div class="res">${res}</div></div>`;
+if(st.unk){const nm={v0:'u',th:'θ',h0:'h'}[st.unk],tn=st.tgt,un={v0:'m/s',th:'°',h0:'m'}[st.unk];
+if(err)h+=`<div class="step"><b class="warn">⚠ ${err}</b></div>`;
+else{h+=`<div class="step"><b>অজানা ${nm} বের করা</b><div class="mu">জানা আছে ${tn} = ${fm(st.tv)}। নিচের সূত্রগুলোতে ${nm}-এর মান বদলে বদলে ${tn} মেলানো হয়েছে।</div><div class="res">${nm} = ${fm(st[st.unk])} ${un}</div>`;
+if(roots.length>1)h+=`<div class="mu">আরও সমাধান: ${roots.map((x,i)=>`<button class="btn alt" style="padding:3px 9px;margin:2px" onclick="st.ri=${i};upd()">${fm(x)}${un}${i===st.ri?' ✓':''}</button>`).join('')}</div>`;h+='</div>'}}
+h+=`<div class="step"><b>মূল সূত্র (ধ্রুব ত্বরণে সরলরেখায়)</b><div class="f" style="white-space:normal">v = u + at<br>s = ut + ½at²<br>v² = u² + 2as</div><div class="mu">এগুলো আনুভূমিক (x) ও উল্লম্ব (y) দুই দিকে আলাদা করে বসাব। আনুভূমিক: a = 0। উল্লম্ব: a = −g (ওপর দিক ধনাত্মক)।<br>u = শুরুর বেগ, θ = নিক্ষেপ কোণ, h = শুরুর উচ্চতা, H = সর্বোচ্চ উচ্চতা, T = উড্ডয়নকাল, R = পাল্লা</div></div>`;
+const a=fm(s.th);
+h+=box('ধাপ ১: শুরুর বেগের উপাংশ','বল তির্যকভাবে ছোড়া হয়, তাই শুরুর বেগ u-কে সামনে ও ওপরে ভাগ করি।',`${ux} = u cosθ<br>${uy} = u sinθ`,`${ux} = ${fm(s.v0)} × cos ${a}°<br>${uy} = ${fm(s.v0)} × sin ${a}°`,`${ux} = ${fm(c.vx)} m/s, ${uy} = ${fm(c.vy)} m/s`);
+const vyt=c.vy-s.g*t,vt=Math.hypot(c.vx,vyt),al=Math.atan2(vyt,c.vx)/D,y=Math.max(s.h0+c.vy*t-.5*s.g*t*t,0);
+const dir=(c.vx>=0?'সামনের':'পেছনের')+' দিকে, x-অক্ষের সাথে '+fm(Math.abs(al))+'° '+(vyt>=0?'ওপরে':'নিচে');
+h+=box(`ধাপ ২: t = ${fm(t)} s পরে বেগ ও অবস্থান (t টাইপ করো বা স্লাইডার টানো)`,'আনুভূমিক: a = 0, তাই বেগ বদলায় না। উল্লম্ব: a = −g, তাই বেগ প্রতি সেকেন্ডে g করে কমে। দুই বেগ মিলিয়ে লব্ধি বেগ।',`${vx} = ${ux}  (কারণ a = 0)<br>${vy} = ${uy} − g·t<br>v = √(${vx}² + ${vy}²)<br>tan α = ${vy} ÷ ${vx}<br>x = ${ux}·t<br>y = h + ${uy}·t − ½·g·t²`,`${vx} = ${fm(c.vx)}<br>${vy} = ${fm(c.vy)} − ${fm(s.g)} × ${fm(t)}<br>v = √(${fm(c.vx)}² + ${fm(vyt)}²)<br>tan α = ${Math.abs(c.vx)<1e-9?'(vₓ = 0, বেগ সোজা '+(vyt>=0?'ওপরে':'নিচে')+')':fm(vyt)+' ÷ '+fm(c.vx)}<br>x = ${fm(c.vx)} × ${fm(t)}<br>y = ${fm(s.h0)} + ${fm(c.vy)} × ${fm(t)} − ½ × ${fm(s.g)} × ${fm(t)}²`,`${vx} = ${fm(c.vx)} m/s, ${vy} = ${fm(vyt)} m/s<br>লব্ধি বেগ v = ${fm(vt)} m/s (${dir})<br>অবস্থান: x = ${fm(c.vx*t)} m, y = ${fm(y)} m`);
+h+=box('ধাপ ৩: সর্বোচ্চ উচ্চতা H','সর্বোচ্চ বিন্দুতে উল্লম্ব বেগ vy = 0। v² = u² + 2as সূত্রে 0 = '+'uy² − 2g(H − h) বসিয়ে H পাই। সময় বের করতে vy = uy − g·t সূত্রে vy = 0 বসাই।',`H = h + ${uy}² ÷ (2g)${z?'<br>(h = 0 হলে) H = u² sin²θ ÷ (2g)':''}<br>উঠতে সময় t = ${uy} ÷ g`,`H = ${fm(s.h0)} + ${fm(c.vy)}² ÷ (2 × ${fm(s.g)})${z?'<br>= '+fm(s.v0)+'² × sin²'+a+'° ÷ (2 × '+fm(s.g)+')':''}<br>t = ${fm(c.vy)} ÷ ${fm(s.g)} = ${fm(Math.max(c.vy,0)/s.g)} s`,`H = ${fm(c.H)} m`);
+h+=box('ধাপ ৪: উড্ডয়নকাল T','বল মাটিতে পড়লে y = 0। y = h + uy·T − ½gT² সমীকরণে y = 0 বসিয়ে দ্বিঘাত সমীকরণ সমাধান করলে T পাই।',`T = [ ${uy} + √(${uy}² + 2·g·h) ] ÷ g${z?'<br>(h = 0 হলে) T = 2u sinθ ÷ g':''}`,`T = [ ${fm(c.vy)} + √(${fm(c.vy)}² + 2 × ${fm(s.g)} × ${fm(s.h0)}) ] ÷ ${fm(s.g)}${z?'<br>= 2 × '+fm(s.v0)+' × sin '+a+'° ÷ '+fm(s.g):''}`,`T = ${fm(T)} s`);
+h+=box('ধাপ ৫: পাল্লা R','আনুভূমিক দিকে a = 0, তাই s = ut থেকে: পাল্লা = আনুভূমিক বেগ × মোট সময়।'+(s.th>90?' (θ > 90° হলে বল পেছনে যায়, তাই R ঋণাত্মক আসে)':''),`R = ${ux} × T${z?'<br>(h = 0 হলে) R = u² sin2θ ÷ g':''}`,`R = ${fm(c.vx)} × ${fm(T)}${z?'<br>= '+fm(s.v0)+'² × sin '+fm(2*s.th)+'° ÷ '+fm(s.g):''}`,`R = ${fm(c.R)} m`);
+$('steps').innerHTML=h}
+sz();upd();
+</script></body></html>
